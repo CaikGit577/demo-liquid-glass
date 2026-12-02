@@ -1,0 +1,817 @@
+/* ============================================================================
+   Liquid Glass Lab — hoja única
+   Capas:  .backdrop (gradiente CSS)  <  canvas.scene (WebGL)  <  contenido
+   Cristal: rgba + backdrop-filter + borde con sombras interiores (nunca border)
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+:root {
+  --ink: #08090f;
+  --ink-soft: #232838;
+  --radius-lg: 30px;
+  --radius-md: 22px;
+  --tap: 44px;
+  --ease: cubic-bezier(0.22, 0.8, 0.2, 1);
+
+  /* Cristal: se sobreescribe cuando el usuario pide menos transparencia */
+  --glass-bg: linear-gradient(
+    150deg,
+    rgba(255, 255, 255, 0.74) 0%,
+    rgba(255, 255, 255, 0.6) 48%,
+    rgba(255, 255, 255, 0.68) 100%
+  );
+  --glass-blur: blur(16px) saturate(160%);
+  --glass-opaque: #f1f3fb;
+
+  /* Borde de cristal: luz arriba, sombra abajo, sin `border` plano */
+  --glass-edge: inset 0 1px 0 0 rgba(255, 255, 255, 0.98),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.62),
+    inset -1px 0 0 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 0 rgba(9, 11, 22, 0.26),
+    inset 0 -26px 36px -28px rgba(9, 11, 22, 0.42);
+  --glass-drop: 0 34px 72px -36px rgba(8, 10, 24, 0.6),
+    0 4px 12px -6px rgba(8, 10, 24, 0.32);
+
+  --accent: #a4005a;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  margin: 0;
+  min-height: 100%;
+  overflow-x: clip;
+  color: var(--ink);
+  background: #191340;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+dt,
+ol,
+ul,
+li {
+  margin: 0;
+  padding: 0;
+}
+
+ol,
+ul {
+  list-style: none;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* --- capas de fondo ------------------------------------------------------ */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 44% at 18% 24%, #ff2e88 0%, rgba(255, 46, 136, 0) 72%),
+    radial-gradient(42% 48% at 78% 18%, #7a2bff 0%, rgba(122, 43, 255, 0) 74%),
+    radial-gradient(46% 52% at 68% 76%, #00d4ff 0%, rgba(0, 212, 255, 0) 70%),
+    radial-gradient(30% 34% at 34% 88%, #ffb703 0%, rgba(255, 183, 3, 0) 70%),
+    linear-gradient(160deg, #3a2160 0%, #2a1f5c 45%, #191340 100%);
+}
+
+.scene {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+html.no-webgl .scene {
+  display: none;
+}
+
+/* --- cristal ------------------------------------------------------------- */
+
+.glass {
+  position: relative;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 0;
+  border-radius: var(--radius-md);
+  box-shadow: var(--glass-edge), var(--glass-drop);
+}
+
+@supports not (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  .glass {
+    --glass-bg: var(--glass-opaque);
+    --glass-blur: none;
+  }
+}
+
+/* Mejora progresiva: refracción con feDisplacementMap.
+   Si el navegador no la aplica, esta capa queda transparente y el cristal CSS
+   de arriba sigue siendo la única vía visual. Nunca es imprescindible. */
+.glass__refract {
+  display: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+@supports (backdrop-filter: url("#lg-refraction")) or (-webkit-backdrop-filter: url("#lg-refraction")) {
+  .glass__refract {
+    display: block;
+    -webkit-backdrop-filter: url("#lg-refraction");
+    backdrop-filter: url("#lg-refraction");
+  }
+}
+
+.filter-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* --- barra de progreso (CSS scroll-driven) ------------------------------- */
+
+.scrollmeter {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 8;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.22);
+  pointer-events: none;
+}
+
+.scrollmeter__fill {
+  display: block;
+  height: 100%;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, #ff2e88, #7a2bff 55%, #00d4ff);
+}
+
+@supports (animation-timeline: scroll()) {
+  .scrollmeter__fill {
+    animation: meter-grow linear both;
+    animation-timeline: scroll(root block);
+  }
+  @keyframes meter-grow {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+}
+
+/* --- cabecera ------------------------------------------------------------ */
+
+.topbar {
+  position: fixed;
+  inset: 16px 16px auto;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.topbar > * {
+  pointer-events: auto;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap);
+  padding: 0 18px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.brand__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: conic-gradient(from 210deg, #ff2e88, #7a2bff, #00d4ff, #ffb703, #ff2e88);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 0 0 1px rgba(8, 9, 15, 0.12);
+}
+
+.toggle {
+  min-height: var(--tap);
+  padding: 0 16px;
+  border-radius: 999px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.25s var(--ease);
+}
+
+.toggle:hover {
+  transform: translateY(-1px);
+}
+
+.toggle:active {
+  transform: translateY(0);
+}
+
+.toggle[hidden] {
+  display: none;
+}
+
+/* --- hero ---------------------------------------------------------------- */
+
+.skip {
+  position: absolute;
+  left: 16px;
+  top: -80px;
+  z-index: 9;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 18px;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: none;
+  transition: transform 0.2s var(--ease);
+}
+
+.skip:focus-visible {
+  transform: translateY(96px);
+}
+
+main {
+  position: relative;
+  z-index: 2;
+}
+
+.hero {
+  display: grid;
+  place-items: center;
+  min-height: 100svh;
+  padding: 112px 20px 88px;
+}
+
+.panel {
+  width: min(680px, 100%);
+  padding: clamp(22px, 3.6vw, 40px);
+  border-radius: var(--radius-lg);
+}
+
+.panel__body {
+  position: relative;
+  z-index: 1;
+}
+
+.eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+h1 {
+  margin-top: 14px;
+  font-size: clamp(2rem, 5.4vw, 3.35rem);
+  line-height: 1.03;
+  letter-spacing: -0.035em;
+  font-weight: 760;
+  text-wrap: balance;
+}
+
+h1 em {
+  font-style: italic;
+  color: var(--accent);
+}
+
+.lede {
+  margin-top: 16px;
+  max-width: 48ch;
+  font-size: clamp(0.98rem, 1.5vw, 1.06rem);
+  color: var(--ink-soft);
+  text-wrap: pretty;
+}
+
+.tabs {
+  margin-top: 24px;
+}
+
+.tabs__label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.tabs__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.tab {
+  min-height: var(--tap);
+  min-width: 84px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1px 0 rgba(9, 11, 22, 0.14), 0 2px 6px -4px rgba(8, 10, 24, 0.5);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: transform 0.22s var(--ease);
+}
+
+.tab:hover {
+  background: rgba(255, 255, 255, 0.6);
+  transform: translateY(-1px);
+}
+
+.tab[aria-pressed="true"] {
+  background: rgba(8, 9, 15, 0.92);
+  color: #f6f7ff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4), 0 6px 18px -10px rgba(8, 10, 24, 0.9);
+}
+
+.specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+  margin-top: 26px;
+  padding-top: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    inset 0 2px 0 rgba(9, 11, 22, 0.06);
+}
+
+.spec dt {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.spec dd {
+  margin-top: 2px;
+  font-size: 18px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 18px;
+  margin-top: 26px;
+}
+
+.cta {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 20px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #15173a, #08090f);
+  color: #f7f8ff;
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5), 0 14px 30px -18px rgba(8, 10, 24, 0.95);
+  transition: transform 0.24s var(--ease);
+}
+
+.cta:hover {
+  transform: translateY(-2px);
+}
+
+.cta:active {
+  transform: translateY(0);
+}
+
+.hero__hint {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+/* --- laboratorio --------------------------------------------------------- */
+
+.lab {
+  position: relative;
+  min-height: 300vh;
+}
+
+.lab__stage {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(14px, 2.6vh, 26px);
+  min-height: 100svh;
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 104px 20px 64px;
+}
+
+.lab__head {
+  max-width: 760px;
+  padding: clamp(18px, 2.4vw, 26px);
+  border-radius: var(--radius-lg);
+}
+
+.lab__head h2 {
+  margin-top: 10px;
+  font-size: clamp(1.5rem, 3vw, 2.1rem);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  font-weight: 740;
+  text-wrap: balance;
+}
+
+.lab__sub {
+  margin-top: 10px;
+  max-width: 58ch;
+  font-size: 15px;
+  color: var(--ink-soft);
+  text-wrap: pretty;
+}
+
+.variants {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.variant {
+  position: relative;
+  padding: 20px 20px 22px;
+  border-radius: var(--radius-lg);
+  transition: opacity 0.55s var(--ease), transform 0.55s var(--ease);
+}
+
+html.js .variant {
+  opacity: 0;
+  transform: translateY(22px) scale(0.985);
+}
+
+html.js .variant.is-live {
+  opacity: 1;
+  transform: none;
+}
+
+.variant.is-live {
+  view-transition-name: variant;
+}
+
+.variant__index {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.variant h3 {
+  margin-top: 6px;
+  font-size: clamp(1.35rem, 2.2vw, 1.6rem);
+  letter-spacing: -0.03em;
+  font-weight: 740;
+}
+
+.variant__text {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--ink-soft);
+  text-wrap: pretty;
+}
+
+.variant__params {
+  margin-top: 16px;
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.variant__params li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 4px;
+  box-shadow: inset 0 -1px 0 rgba(9, 11, 22, 0.1);
+}
+
+.variant__params span:first-child {
+  color: var(--ink-soft);
+  letter-spacing: 0.02em;
+}
+
+.variant__params span:last-child {
+  font-weight: 650;
+}
+
+.lab__foot {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 18px;
+  border-radius: 999px;
+}
+
+.lab__meter {
+  position: relative;
+  flex: 0 0 120px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(8, 9, 15, 0.14);
+  overflow: hidden;
+}
+
+.lab__meter-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, #ff2e88, #7a2bff 55%, #00d4ff);
+}
+
+.readout {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+
+/* --- pie ----------------------------------------------------------------- */
+
+.footer {
+  position: relative;
+  z-index: 2;
+  padding: 0 20px 64px;
+}
+
+.footer__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 18px 22px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.footer__inner span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.footer__up {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1px 0 rgba(9, 11, 22, 0.14);
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+  color: var(--ink);
+  transition: transform 0.22s var(--ease);
+}
+
+.footer__up:hover {
+  transform: translateY(-1px);
+}
+
+/* --- scroll-driven ligero (mejora progresiva) ---------------------------- */
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .panel {
+      animation: panel-exit linear both;
+      animation-timeline: view();
+      animation-range: exit 0% exit 100%;
+    }
+    @keyframes panel-exit {
+      to {
+        transform: translateY(-6%) scale(0.965);
+        opacity: 0.35;
+      }
+    }
+  }
+}
+
+/* --- view transitions ---------------------------------------------------- */
+
+::view-transition-group(variant) {
+  animation-duration: 0.5s;
+  animation-timing-function: cubic-bezier(0.22, 0.8, 0.2, 1);
+}
+
+::view-transition-old(variant) {
+  animation: variant-out 0.28s ease both;
+}
+
+::view-transition-new(variant) {
+  animation: variant-in 0.46s cubic-bezier(0.22, 0.8, 0.2, 1) both;
+}
+
+@keyframes variant-out {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes variant-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+}
+
+/* --- menos transparencia ------------------------------------------------- */
+
+/* La media query no existe en Safari: glass.js añade .no-glass como respaldo */
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    --glass-bg: var(--glass-opaque);
+    --glass-blur: none;
+  }
+  .glass__refract {
+    display: none;
+  }
+}
+
+html.no-glass .glass {
+  --glass-bg: var(--glass-opaque);
+  --glass-blur: none;
+}
+
+html.no-glass .glass__refract {
+  display: none;
+}
+
+/* El usuario puede reactivar el cristal desde el botón si su sistema no
+   expone la preferencia (Safari). Mayor especificidad que la media query. */
+html.glass-forced .glass,
+html.glass-forced .glass__refract {
+  --glass-bg: linear-gradient(
+    150deg,
+    rgba(255, 255, 255, 0.74) 0%,
+    rgba(255, 255, 255, 0.6) 48%,
+    rgba(255, 255, 255, 0.68) 100%
+  );
+  --glass-blur: blur(16px) saturate(160%);
+}
+
+html.glass-forced .glass__refract {
+  display: block;
+}
+
+/* --- responsive ---------------------------------------------------------- */
+
+@media (max-width: 860px) {
+  .variants {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html.js .variant {
+    display: none;
+  }
+
+  html.js .variant.is-live {
+    display: block;
+  }
+
+  .lab {
+    min-height: 280vh;
+  }
+
+  .lab__stage {
+    padding: 84px 20px 40px;
+  }
+}
+
+@media (max-width: 520px) {
+  .hero {
+    padding: 96px 14px 64px;
+  }
+
+  .lab__stage,
+  .footer {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .specs {
+    gap: 10px 20px;
+  }
+
+  .lab__foot {
+    flex-wrap: wrap;
+    border-radius: var(--radius-md);
+  }
+
+  .lab__meter {
+    flex-basis: 100%;
+  }
+}
+
+/* --- movimiento reducido ------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  html.js .variant {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .panel {
+    animation: none !important;
+  }
+}
