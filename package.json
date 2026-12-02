@@ -1,0 +1,19 @@
+{
+  "name": "liquid-glass-lab",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Panel de cristal con backdrop-filter sobre una escena WebGL y tres variantes de material",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "gsap": "3.13.0",
+    "three": "0.186.0"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5"
+  }
+}
