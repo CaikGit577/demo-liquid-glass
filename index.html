@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="es" class="no-js">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Liquid Glass Lab — vidrio líquido con CSS y WebGL</title>
+    <meta
+      name="description"
+      content="Laboratorio de materiales: un panel de cristal con backdrop-filter sobre una escena WebGL y un scroll corto que revela tres variantes de vidrio líquido."
+    />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#2a1f5c" />
+    <script>
+      document.documentElement.classList.replace('no-js', 'js');
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#lab">Saltar a las variantes del material</a>
+
+    <div class="backdrop" aria-hidden="true"></div>
+    <canvas id="scene" class="scene" aria-hidden="true"></canvas>
+
+    <svg class="filter-defs" aria-hidden="true" focusable="false" width="0" height="0">
+      <filter
+        id="lg-refraction"
+        x="-25%"
+        y="-25%"
+        width="150%"
+        height="150%"
+        color-interpolation-filters="sRGB"
+      >
+        <feTurbulence
+          type="fractalNoise"
+          baseFrequency="0.006 0.011"
+          numOctaves="2"
+          seed="11"
+          result="noise"
+        />
+        <feGaussianBlur in="noise" stdDeviation="4" result="soft" />
+        <feDisplacementMap
+          in="SourceGraphic"
+          in2="soft"
+          scale="14"
+          xChannelSelector="R"
+          yChannelSelector="G"
+        />
+      </filter>
+    </svg>
+
+    <div class="scrollmeter" aria-hidden="true"><span class="scrollmeter__fill"></span></div>
+
+    <header class="topbar">
+      <a class="brand glass" href="#hero">
+        <span class="brand__dot" aria-hidden="true"></span>
+        Liquid Glass Lab
+      </a>
+      <button class="toggle glass" type="button" id="glass-toggle" aria-pressed="true" hidden>
+        Cristal <span>activado</span>
+      </button>
+    </header>
+
+    <main>
+      <section class="hero" id="hero" aria-labelledby="hero-title">
+        <div class="panel glass">
+          <div class="glass__refract" aria-hidden="true"></div>
+          <div class="panel__body">
+            <p class="eyebrow">Material 01 · laboratorio abierto</p>
+            <h1 id="hero-title">Vidrio líquido que se <em>derrite</em> con el scroll</h1>
+            <p class="lede">
+              Un panel de cristal de verdad: desenfoque del fondo, saturación y un borde de luz
+              hecho solo con sombras interiores. Detrás, una escena WebGL de una sola malla y un
+              degradado procedural.
+            </p>
+
+            <div class="tabs" role="group" aria-labelledby="tabs-label">
+              <p class="tabs__label" id="tabs-label">Variante activa</p>
+              <div class="tabs__row">
+                <button class="tab" type="button" data-tab="0" aria-pressed="true">Frost</button>
+                <button class="tab" type="button" data-tab="1" aria-pressed="false">Crystal</button>
+                <button class="tab" type="button" data-tab="2" aria-pressed="false">Prism</button>
+              </div>
+            </div>
+
+            <dl class="specs">
+              <div class="spec"><dt>Transmisión</dt><dd data-spec="transmission">90 %</dd></div>
+              <div class="spec"><dt>IOR</dt><dd data-spec="ior">1.32</dd></div>
+              <div class="spec"><dt>Rugosidad</dt><dd data-spec="roughness">0.34</dd></div>
+            </dl>
+
+            <p class="hero__actions">
+              <a class="cta" href="#lab">Ver las tres variantes</a>
+              <span class="hero__hint">scroll corto ↓</span>
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="lab" id="lab" aria-labelledby="lab-title">
+        <div class="lab__stage">
+          <div class="lab__head glass">
+            <p class="eyebrow">Secuencia de scroll</p>
+            <h2 id="lab-title">Tres variantes del mismo material</h2>
+            <p class="lab__sub">
+              Baja despacio: el índice marca la variante activa y la malla cambia de transmisión,
+              IOR y dispersión sin recargar ningún shader.
+            </p>
+          </div>
+
+          <ol class="variants">
+            <li
+              class="variant glass"
+              data-variant="0"
+              data-readout="Frost · rugosidad alta, el fondo se lee tamizado"
+              data-transmission="0.90"
+              data-ior="1.32"
+              data-roughness="0.34"
+              aria-current="step"
+            >
+              <p class="variant__index">01</p>
+              <h3>Frost</h3>
+              <p class="variant__text">
+                Rugosidad alta y transmisión media. El degradado de detrás se lee, pero tamizado
+                como una ventana escarchada.
+              </p>
+              <ul class="variant__params">
+                <li><span>roughness</span><span>0.34</span></li>
+                <li><span>ior</span><span>1.32</span></li>
+                <li><span>transmission</span><span>0.90</span></li>
+              </ul>
+            </li>
+
+            <li
+              class="variant glass"
+              data-variant="1"
+              data-readout="Crystal · transmisión total, refracción limpia"
+              data-transmission="1.00"
+              data-ior="1.55"
+              data-roughness="0.05"
+            >
+              <p class="variant__index">02</p>
+              <h3>Crystal</h3>
+              <p class="variant__text">
+                Transmisión completa y rugosidad casi nula. El fondo se refracta limpio y el borde
+                recoge la luz del entorno procedural.
+              </p>
+              <ul class="variant__params">
+                <li><span>roughness</span><span>0.05</span></li>
+                <li><span>ior</span><span>1.55</span></li>
+                <li><span>transmission</span><span>1.00</span></li>
+              </ul>
+            </li>
+
+            <li
+              class="variant glass"
+              data-variant="2"
+              data-readout="Prism · dispersión máxima, el borde separa el color"
+              data-transmission="0.97"
+              data-ior="1.90"
+              data-roughness="0.12"
+            >
+              <p class="variant__index">03</p>
+              <h3>Prism</h3>
+              <p class="variant__text">
+                Dispersión al máximo e iridiscencia alta: el contorno separa la luz en franjas de
+                color y el material se vuelve casi un prisma.
+              </p>
+              <ul class="variant__params">
+                <li><span>roughness</span><span>0.12</span></li>
+                <li><span>ior</span><span>1.90</span></li>
+                <li><span>transmission</span><span>0.97</span></li>
+              </ul>
+            </li>
+          </ol>
+
+          <div class="lab__foot glass">
+            <span class="lab__meter" aria-hidden="true"><span class="lab__meter-fill"></span></span>
+            <p class="readout" data-readout aria-live="polite">
+              Frost · rugosidad alta, el fondo se lee tamizado
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="footer__inner glass">
+        <p>
+          Liquid Glass Lab · demo 100 % cliente: sin backend, sin API keys, sin base de datos.
+          <span>Vite + three@0.186.0 + gsap 3.13</span>
+        </p>
+        <a class="footer__up" href="#hero">Volver arriba</a>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
